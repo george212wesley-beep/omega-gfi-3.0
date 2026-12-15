@@ -1,0 +1,46 @@
+name: Daily data refresh
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download fresh CSVs
+        run: |
+          python - << 'EOF'
+          import os, urllib.request
+          raw = "pipeline/raw/euro"
+          os.makedirs(raw, exist_ok=True)
+          codes = "E0 E1 E2 E3 EC SC0 SC1 SC2 SC3 D1 D2 I1 I2 SP1 SP2 F1 F2 N1 B1 P1 T1 G1".split()
+          season = "2526"
+          for c in codes:
+              fname = season + "_" + c + ".csv"
+              url = "https://www.football-data.co.uk/mmz4281/" + season + "/" + c + ".csv"
+              try:
+                  print("Downloading", fname)
+                  urllib.request.urlretrieve(url, os.path.join(raw, fname))
+              except Exception as e:
+                  print("FAILED", fname, e)
+          EOF
+
+      - name: Rebuild snapshot
+        run: python pipeline/build.py
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/public/data
+          git diff --cached --quiet && echo "no changes" || (git commit -m "Auto-refresh snapshot" && git push)
